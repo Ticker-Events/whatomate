@@ -106,15 +106,16 @@ func (a *App) CreateCatalog(r *fastglue.Request) error {
 		return nil
 	}
 
-	if req.Name == "" || req.WhatsAppAccount == "" {
-		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, "name and whatsapp_account are required", nil, "")
+	if req.Name == "" {
+		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, "name is required", nil, "")
 	}
 
-	// Get WhatsApp account
+	// Empty whatsapp_account → org default outgoing (then any account).
 	account, err := a.resolveWhatsAppAccount(orgID, req.WhatsAppAccount)
 	if err != nil {
 		return r.SendErrorEnvelope(fasthttp.StatusNotFound, "WhatsApp account not found", nil, "")
 	}
+	req.WhatsAppAccount = account.Name
 
 	// Create catalog in Meta
 	ctx := context.Background()

@@ -106,9 +106,13 @@ func (a *App) CreateIVRFlow(r *fastglue.Request) error {
 	if req.Name == "" {
 		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, "Name is required", nil, "")
 	}
-	if req.WhatsAppAccount == "" {
+
+	// Empty whatsapp_account → org default outgoing (then any account).
+	account, resolveErr := a.resolveWhatsAppAccount(orgID, req.WhatsAppAccount)
+	if resolveErr != nil {
 		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, "WhatsApp account is required", nil, "")
 	}
+	req.WhatsAppAccount = account.Name
 
 	// If marking this as call start, unset others for the same account
 	if req.IsCallStart {
