@@ -79,12 +79,9 @@ func (a *App) ListCodedFlows(r *fastglue.Request) error {
 		return r.SendErrorEnvelope(fasthttp.StatusForbidden, "Permission denied", nil, "")
 	}
 
-	accountName := strings.TrimSpace(string(r.RequestCtx.QueryArgs().Peek("account")))
-	if accountName == "" {
+	accountName, err := a.resolveCodedFlowAccountName(orgID, string(r.RequestCtx.QueryArgs().Peek("account")))
+	if err != nil {
 		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, "WhatsApp account is required", nil, "")
-	}
-	if !a.whatsAppAccountInOrg(orgID, accountName) {
-		return r.SendErrorEnvelope(fasthttp.StatusNotFound, "WhatsApp account not found", nil, "")
 	}
 
 	bindings, err := a.codedFlowBindings(orgID, accountName)
@@ -145,12 +142,9 @@ func (a *App) UpdateCodedFlowBinding(r *fastglue.Request) error {
 		return r.SendErrorEnvelope(fasthttp.StatusNotFound, "TiQR Flow not found", nil, "")
 	}
 
-	accountName := strings.TrimSpace(string(r.RequestCtx.QueryArgs().Peek("account")))
-	if accountName == "" {
+	accountName, err := a.resolveCodedFlowAccountName(orgID, string(r.RequestCtx.QueryArgs().Peek("account")))
+	if err != nil {
 		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, "WhatsApp account is required", nil, "")
-	}
-	if !a.whatsAppAccountInOrg(orgID, accountName) {
-		return r.SendErrorEnvelope(fasthttp.StatusNotFound, "WhatsApp account not found", nil, "")
 	}
 
 	var req struct {
@@ -289,6 +283,22 @@ func (a *App) whatsAppAccountInOrg(orgID uuid.UUID, name string) bool {
 		Where("organization_id = ? AND name = ?", orgID, name).
 		Count(&count).Error
 	return err == nil && count > 0
+}
+
+// resolveCodedFlowAccountName picks the WhatsApp account for coded-flow admin APIs.
+// An explicit name that matches a row in the org is used; otherwise the org default
+// outgoing account (then any account) is used. Display names that do not match are
+// not a 404 — they fall through to the org account.
+func (a *App) resolveCodedFlowAccountName(orgID uuid.UUID, accountName string) (string, error) {
+	accountName = strings.TrimSpace(accountName)
+	if accountName != "" && a.whatsAppAccountInOrg(orgID, accountName) {
+		return accountName, nil
+	}
+	account, err := a.resolveWhatsAppAccount(orgID, "")
+	if err != nil {
+		return "", err
+	}
+	return account.Name, nil
 }
 
 func normalizeCodedFlowKeywords(raw []string) (models.StringArray, error) {

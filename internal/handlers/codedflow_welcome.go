@@ -63,12 +63,9 @@ func (a *App) RefreshCodedFlowWelcome(r *fastglue.Request) error {
 		return r.SendErrorEnvelope(fasthttp.StatusNotFound, "TiQR Flow not found", nil, "")
 	}
 
-	accountName := strings.TrimSpace(string(r.RequestCtx.QueryArgs().Peek("account")))
-	if accountName == "" {
+	accountName, err := a.resolveCodedFlowAccountName(orgID, string(r.RequestCtx.QueryArgs().Peek("account")))
+	if err != nil {
 		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, "WhatsApp account is required", nil, "")
-	}
-	if !a.whatsAppAccountInOrg(orgID, accountName) {
-		return r.SendErrorEnvelope(fasthttp.StatusNotFound, "WhatsApp account not found", nil, "")
 	}
 
 	settings, err := a.getChatbotSettingsCached(orgID, accountName)

@@ -56,6 +56,92 @@ func TestApp_ListCodedFlows(t *testing.T) {
 	assert.Empty(t, pickup.StoredDeliveryFlowID)
 }
 
+func TestApp_ListCodedFlows_ResolvesOrgDefaultWithoutAccount(t *testing.T) {
+	app := newTestApp(t)
+	org := testutil.CreateTestOrganization(t, app.DB)
+	account := testutil.CreateTestWhatsAppAccount(t, app.DB, org.ID)
+	perms := getChatbotFlowPermissions(t, app)
+	role := testutil.CreateTestRole(t, app.DB, org.ID, "coded-flow-org-reader", perms)
+	user := testutil.CreateTestUser(t, app.DB, org.ID,
+		testutil.WithEmail(testutil.UniqueEmail("coded-org")),
+		testutil.WithRoleID(&role.ID),
+	)
+
+	req := testutil.NewGETRequest(t)
+	testutil.SetAuthContext(req, org.ID, user.ID)
+
+	err := app.ListCodedFlows(req)
+	require.NoError(t, err)
+	assert.Equal(t, fasthttp.StatusOK, testutil.GetResponseStatusCode(req))
+
+	var resp struct {
+		Data struct {
+			Flows []handlers.CodedFlowBindingResponse `json:"flows"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(testutil.GetResponseBody(req), &resp))
+	require.NotEmpty(t, resp.Data.Flows)
+	assert.Equal(t, account.Name, resp.Data.Flows[0].WhatsAppAccount)
+}
+
+func TestApp_ListCodedFlows_FallsThroughOnDisplayName(t *testing.T) {
+	app := newTestApp(t)
+	org := testutil.CreateTestOrganization(t, app.DB)
+	account := testutil.CreateTestWhatsAppAccount(t, app.DB, org.ID)
+	perms := getChatbotFlowPermissions(t, app)
+	role := testutil.CreateTestRole(t, app.DB, org.ID, "coded-flow-display", perms)
+	user := testutil.CreateTestUser(t, app.DB, org.ID,
+		testutil.WithEmail(testutil.UniqueEmail("coded-display")),
+		testutil.WithRoleID(&role.ID),
+	)
+
+	req := testutil.NewGETRequest(t)
+	testutil.SetAuthContext(req, org.ID, user.ID)
+	testutil.SetQueryParam(req, "account", "TiQR Host")
+
+	err := app.ListCodedFlows(req)
+	require.NoError(t, err)
+	assert.Equal(t, fasthttp.StatusOK, testutil.GetResponseStatusCode(req))
+
+	var resp struct {
+		Data struct {
+			Flows []handlers.CodedFlowBindingResponse `json:"flows"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(testutil.GetResponseBody(req), &resp))
+	require.NotEmpty(t, resp.Data.Flows)
+	assert.Equal(t, account.Name, resp.Data.Flows[0].WhatsAppAccount)
+}
+
+func TestApp_UpdateCodedFlowBinding_WithoutAccountQuery(t *testing.T) {
+	app := newTestApp(t)
+	org := testutil.CreateTestOrganization(t, app.DB)
+	account := testutil.CreateTestWhatsAppAccount(t, app.DB, org.ID)
+	perms := getChatbotFlowPermissions(t, app)
+	role := testutil.CreateTestRole(t, app.DB, org.ID, "coded-flow-org-writer", perms)
+	user := testutil.CreateTestUser(t, app.DB, org.ID,
+		testutil.WithEmail(testutil.UniqueEmail("coded-org-write")),
+		testutil.WithRoleID(&role.ID),
+	)
+
+	save := testutil.NewJSONRequest(t, map[string]any{
+		"keywords":   []string{"shop"},
+		"is_enabled": true,
+		"is_default": false,
+	})
+	testutil.SetAuthContext(save, org.ID, user.ID)
+	testutil.SetPathParam(save, "key", "tiqr_ecommerce")
+	require.NoError(t, app.UpdateCodedFlowBinding(save))
+	assert.Equal(t, fasthttp.StatusOK, testutil.GetResponseStatusCode(save))
+
+	var saved struct {
+		Data handlers.CodedFlowBindingResponse `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(testutil.GetResponseBody(save), &saved))
+	assert.Equal(t, account.Name, saved.Data.WhatsAppAccount)
+	assert.Equal(t, []string{"shop"}, saved.Data.Keywords)
+}
+
 func TestApp_UpdateCodedFlowBinding_RejectsUnknownKey(t *testing.T) {
 	app := newTestApp(t)
 	org := testutil.CreateTestOrganization(t, app.DB)

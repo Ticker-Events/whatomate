@@ -285,12 +285,15 @@ func previewHoldMatches(hold *codedPreviewHold, orgID, userID uuid.UUID, flowKey
 }
 
 func (a *App) previewAccount(orgID uuid.UUID, accountName string) (*models.WhatsAppAccount, error) {
-	var account models.WhatsAppAccount
-	err := a.DB.Where("organization_id = ? AND name = ?", orgID, accountName).First(&account).Error
+	name, err := a.resolveCodedFlowAccountName(orgID, accountName)
 	if err != nil {
 		return nil, errCodedPreviewAccount
 	}
-	return &account, nil
+	account, err := a.resolveWhatsAppAccount(orgID, name)
+	if err != nil {
+		return nil, errCodedPreviewAccount
+	}
+	return account, nil
 }
 
 // Preview sessions stay in Redis when the API runs more than one replica.
@@ -494,9 +497,11 @@ func (a *App) PreviewCodedFlow(r *fastglue.Request) error {
 	if accountName == "" {
 		accountName = strings.TrimSpace(string(r.RequestCtx.QueryArgs().Peek("account")))
 	}
-	if accountName == "" {
+	resolvedName, resolveErr := a.resolveCodedFlowAccountName(orgID, accountName)
+	if resolveErr != nil {
 		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, "WhatsApp account is required", nil, "")
 	}
+	accountName = resolvedName
 
 	in := codedPreviewInput{
 		Phone:        req.Phone,
