@@ -20,6 +20,25 @@ func TestLooksLikeQuestion(t *testing.T) {
 	assert.False(t, looksLikeQuestion("Need delivery in Kochi tomorrow"))
 }
 
+func TestReaskAfterUnsureSkipsGenericGreetings(t *testing.T) {
+	// reaskAfterUnsure uses isGenericOpeningLine to skip the mid-flow unsure line.
+	assert.True(t, isGenericOpeningLine("Hey"))
+	assert.True(t, isGenericOpeningLine("Hi"))
+	assert.True(t, isGenericOpeningLine("ok"))
+	assert.False(t, isGenericOpeningLine("asdfxyz"))
+	assert.False(t, isGenericOpeningLine("Need delivery tomorrow"))
+
+	session := &models.ChatbotSession{SessionData: models.JSONB{}}
+	chat := &leadAskTestChat{session: session, input: "Hey"}
+	c := codedflow.NewConv(nil, chat)
+	reasked := false
+	reaskAfterUnsure(c, "lead_q_1", func() { reasked = true })
+	assert.True(t, reasked)
+	assert.True(t, chat.consumed)
+	assert.True(t, c.Stop)
+	assert.Equal(t, "lead_q_1", session.CurrentStep)
+}
+
 func TestShouldDivertFreeTextExactFAQWithoutQuestionMark(t *testing.T) {
 	session := &models.ChatbotSession{
 		SessionData: models.JSONB{

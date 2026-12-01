@@ -298,8 +298,15 @@ func handleLeadSideQuestion(c *codedflow.Conv, stepName, text string, reask func
 }
 
 func reaskAfterUnsure(c *codedflow.Conv, stepName string, reask func()) codedflow.Route {
+	text := ""
+	if c.ChatCtx() != nil {
+		text = strings.TrimSpace(c.ChatCtx().UserInput())
+	}
 	c.ChatCtx().SetConsumed(true)
-	deliverHelpLine(c, stepName+"_unsure", midFlowUnsureMessage)
+	// Greetings/acks: silent re-ask. Other free text still gets the unsure line.
+	if !isGenericOpeningLine(text) {
+		deliverHelpLine(c, stepName+"_unsure", midFlowUnsureMessage)
+	}
 	reask()
 	c.Wait(stepName)
 	return codedflow.Route{}
