@@ -145,6 +145,22 @@ func (s *PreviewSink) takePendingAI() []CodedPreviewAICall {
 	return out
 }
 
+// BindTurnAIToLastMessage stamps this turn's AI calls on the latest bubble.
+// Intent / route_map often NoteAI before Transfer; an earlier Text can drain
+// PendingAI so the handoff bubble would only show context. Call after the
+// transfer outbound so preview shows routing under that step.
+func (s *PreviewSink) BindTurnAIToLastMessage() {
+	if s == nil {
+		return
+	}
+	_ = s.takePendingAI()
+	if len(s.Messages) == 0 || len(s.AICalls) == 0 {
+		return
+	}
+	last := &s.Messages[len(s.Messages)-1]
+	last.AI = append([]CodedPreviewAICall(nil), s.AICalls...)
+}
+
 func (s *PreviewSink) appendMessage(msg CodedPreviewMessage) {
 	if s == nil {
 		return

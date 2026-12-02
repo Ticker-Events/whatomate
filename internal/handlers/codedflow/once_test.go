@@ -42,6 +42,27 @@ func TestOnceEmptyMarkerSkipsFnOnReplay(t *testing.T) {
 	assert.Equal(t, 1, c.Seq())
 }
 
+func TestAskTextDoesNotStealOnceMarker(t *testing.T) {
+	session := &models.ChatbotSession{SessionData: models.JSONB{
+		CallsKey: []any{
+			map[string]any{"name": "leads_help_proc_leads_help_1", "ok": true},
+		},
+	}}
+	chat := &onceTestChat{
+		legendTestChat: legendTestChat{session: session},
+		userInput:      "Where are your centres located?",
+		consumed:       false,
+	}
+	c := NewConv(nil, chat)
+
+	text, ok := c.AskText("leads_help_1", "Is there anything else I can help with?", StepNote{})
+	require.True(t, ok)
+	assert.Equal(t, "Where are your centres located?", text)
+	assert.Equal(t, "Where are your centres located?", asString(session.SessionData["leads_help_1"]))
+	names := codedCallNames(mustAnySlice(t, session.SessionData[CallsKey]))
+	assert.Equal(t, []string{"leads_help_proc_leads_help_1", "leads_help_1"}, names)
+}
+
 func TestOnceNestedSayReplaysBeforeAskText(t *testing.T) {
 	session := &models.ChatbotSession{SessionData: models.JSONB{}}
 	chat := &onceTestChat{legendTestChat: legendTestChat{session: session}, consumed: true}

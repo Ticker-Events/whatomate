@@ -394,7 +394,11 @@ func (c *Conv) AskText(name, body string, step StepNote) (string, bool) {
 	if c.Stop {
 		return "", false
 	}
-	if rec, done := c.doneCall(); done {
+	// Name-match replay only. Positional doneCall would steal a following
+	// Once marker (e.g. leads_help_proc_*) and return an empty step var —
+	// help then transfers as "not sure about that" with no AI logged.
+	if rec, ok := c.peekCall(); ok && asString(rec["name"]) == name {
+		_, _ = c.doneCall()
 		if !callOK(rec) {
 			return "", false
 		}

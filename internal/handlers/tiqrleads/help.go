@@ -208,6 +208,13 @@ func helpFollowUpLoop(c *codedflow.Conv, startWithHowCanIHelp bool) error {
 		if !ok {
 			return nil
 		}
+		// Replay desync can yield an empty step var while inbound still has text.
+		if strings.TrimSpace(text) == "" && c.ChatCtx() != nil {
+			text = strings.TrimSpace(c.ChatCtx().UserInput())
+			if text != "" {
+				c.Session().SessionData[step] = text
+			}
+		}
 
 		actionKey := "leads_help_action_" + step
 		proc := "leads_help_proc_" + step

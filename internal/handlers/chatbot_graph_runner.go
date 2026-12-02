@@ -1105,6 +1105,10 @@ func (a *App) execChatTransfer(node *ChatNode, ctx *chatNodeCtx) (nodeOutcome, e
 					"node", node.ID, "session", ctx.session.ID, "error", err)
 			}
 		}
+		// Handoff is the last outbound — attach intent/route_map AI here.
+		if ctx.preview != nil {
+			ctx.preview.BindTurnAIToLastMessage()
+		}
 		ctx.session.Status = models.SessionStatusCompleted
 		return nodeOutcome{yield: true}, nil
 	}
