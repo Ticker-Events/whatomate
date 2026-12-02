@@ -2171,6 +2171,183 @@ func TestApp_GetContactSessionArchive_LegacyTurns(t *testing.T) {
 	assert.Equal(t, "list_collections", resp.Data.Turns[0].APICalls[0].Name)
 }
 
+func TestApp_GetContactSessionArchive_MergesFullSessionTranscript(t *testing.T) {
+	t.Parallel()
+
+	app := newTestApp(t)
+	org := testutil.CreateTestOrganization(t, app.DB)
+	adminRole := testutil.CreateAdminRole(t, app.DB, org.ID)
+	user := testutil.CreateTestUser(t, app.DB, org.ID, testutil.WithRoleID(&adminRole.ID))
+	account := testutil.CreateTestWhatsAppAccount(t, app.DB, org.ID)
+	contact := testutil.CreateTestContact(t, app.DB, org.ID)
+
+	started := time.Now().Add(-time.Hour).UTC()
+	completed := started.Add(30 * time.Minute)
+	sessionID := uuid.New()
+	session := &models.ChatbotSession{
+		BaseModel:       models.BaseModel{ID: sessionID},
+		OrganizationID:  org.ID,
+		ContactID:       contact.ID,
+		WhatsAppAccount: account.Name,
+		PhoneNumber:     contact.PhoneNumber,
+		Status:          models.SessionStatusCompleted,
+		StartedAt:       started,
+		CompletedAt:     &completed,
+		LastActivityAt:  completed,
+		SessionData: models.JSONB{
+			"coded_session_archive": map[string]any{
+				"version":         1,
+				"flow_key":        "tiqr_ecommerce",
+				"session_id":      sessionID.String(),
+				"contact_id":      contact.ID.String(),
+				"organization_id": org.ID.String(),
+				"started_at":      started.Format(time.RFC3339),
+				"status":          "completed",
+				"turn_count":      1,
+				"turns": []any{
+					map[string]any{
+						"at": started.Format(time.RFC3339),
+						"inbound": map[string]any{
+							"text": "hi",
+						},
+						"messages": []any{
+							map[string]any{
+								"type":    "bot",
+								"content": "Welcome",
+								"step":    "greet",
+							},
+							map[string]any{
+								"type":        "bot",
+								"content":     "Choose",
+								"step":        "menu",
+								"interactive": "buttons",
+								"buttons": []any{
+									map[string]any{"id": "buy", "title": "Buy"},
+								},
+							},
+							map[string]any{
+								"type":    "bot",
+								"content": "Pick a collection",
+								"step":    "collections",
+							},
+						},
+						"ai_calls": []any{
+							map[string]any{
+								"role":  "intent",
+								"route": "buy",
+							},
+						},
+						"step":   "collections",
+						"status": "active",
+					},
+				},
+			},
+		},
+	}
+	require.NoError(t, app.DB.Create(session).Error)
+
+	logRows := []models.ChatbotSessionMessage{
+		{
+			BaseModel: models.BaseModel{ID: uuid.New(), CreatedAt: started},
+			SessionID: sessionID,
+			Direction: models.DirectionIncoming,
+			Message:   "hi",
+			StepName:  "keyword_check",
+		},
+		{
+			BaseModel: models.BaseModel{ID: uuid.New(), CreatedAt: started.Add(time.Second)},
+			SessionID: sessionID,
+			Direction: models.DirectionOutgoing,
+			Message:   "Welcome",
+			StepName:  "greet",
+		},
+		{
+			BaseModel: models.BaseModel{ID: uuid.New(), CreatedAt: started.Add(2 * time.Second)},
+			SessionID: sessionID,
+			Direction: models.DirectionOutgoing,
+			Message:   "Choose",
+			StepName:  "menu",
+		},
+		{
+			BaseModel: models.BaseModel{ID: uuid.New(), CreatedAt: started.Add(3 * time.Second)},
+			SessionID: sessionID,
+			Direction: models.DirectionOutgoing,
+			Message:   "Pick a collection",
+			StepName:  "collections",
+		},
+		{
+			BaseModel: models.BaseModel{ID: uuid.New(), CreatedAt: started.Add(4 * time.Second)},
+			SessionID: sessionID,
+			Direction: models.DirectionIncoming,
+			Message:   "cakes",
+			StepName:  "keyword_check",
+		},
+		{
+			BaseModel: models.BaseModel{ID: uuid.New(), CreatedAt: started.Add(5 * time.Second)},
+			SessionID: sessionID,
+			Direction: models.DirectionOutgoing,
+			Message:   "Here are our cakes",
+			StepName:  "products",
+		},
+	}
+	for i := range logRows {
+		require.NoError(t, app.DB.Create(&logRows[i]).Error)
+	}
+
+	staffID := user.ID
+	require.NoError(t, app.DB.Create(&models.Message{
+		BaseModel:       models.BaseModel{ID: uuid.New(), CreatedAt: started.Add(6 * time.Second)},
+		OrganizationID:  org.ID,
+		WhatsAppAccount: account.Name,
+		ContactID:       contact.ID,
+		Direction:       models.DirectionOutgoing,
+		MessageType:     models.MessageTypeText,
+		Content:         "Staff will help you shortly",
+		Status:          models.MessageStatusSent,
+		SentByUserID:    &staffID,
+	}).Error)
+
+	req := testutil.NewGETRequest(t)
+	testutil.SetAuthContext(req, org.ID, user.ID)
+	testutil.SetPathParam(req, "id", contact.ID.String())
+	testutil.SetPathParam(req, "sessionId", sessionID.String())
+
+	err := app.GetContactSessionArchive(req)
+	require.NoError(t, err)
+	assert.Equal(t, fasthttp.StatusOK, testutil.GetResponseStatusCode(req))
+
+	var resp struct {
+		Data handlers.ContactSessionArchiveResponse `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(testutil.GetResponseBody(req), &resp))
+	require.GreaterOrEqual(t, len(resp.Data.Turns), 3)
+	assert.Equal(t, len(resp.Data.Turns), resp.Data.TurnCount)
+
+	require.Len(t, resp.Data.Turns[0].Messages, 3)
+	assert.Equal(t, "Welcome", resp.Data.Turns[0].Messages[0].Content)
+	require.Len(t, resp.Data.Turns[0].Messages[1].Buttons, 1)
+	assert.Equal(t, "buy", resp.Data.Turns[0].Messages[1].Buttons[0].ID)
+	require.Len(t, resp.Data.Turns[0].AICalls, 1)
+	assert.Equal(t, "buy", resp.Data.Turns[0].AICalls[0].Route)
+
+	contents := make([]string, 0)
+	for _, turn := range resp.Data.Turns {
+		if text, _ := turn.Inbound["text"].(string); text != "" {
+			contents = append(contents, text)
+		}
+		for _, msg := range turn.Messages {
+			contents = append(contents, msg.Content)
+		}
+	}
+	assert.Contains(t, contents, "hi")
+	assert.Contains(t, contents, "Welcome")
+	assert.Contains(t, contents, "Choose")
+	assert.Contains(t, contents, "Pick a collection")
+	assert.Contains(t, contents, "cakes")
+	assert.Contains(t, contents, "Here are our cakes")
+	assert.Contains(t, contents, "Staff will help you shortly")
+}
+
 func TestApp_GetContactSessionArchive_NotFound(t *testing.T) {
 	t.Parallel()
 

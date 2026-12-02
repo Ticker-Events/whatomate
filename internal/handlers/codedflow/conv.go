@@ -780,6 +780,11 @@ func (c *Conv) Transfer(message string) error {
 	if c.Ended {
 		return nil
 	}
+	// Preview paused for a mock — Store !ok must not become a real handoff.
+	if c.chat.Capturing() && c.chat.Preview().NeedsMock != "" {
+		c.Stop = true
+		return nil
+	}
 	if !c.chat.Capturing() {
 		if handled, err := c.app.TryEcommerceTransfer(c.chat, message); handled {
 			if err != nil {

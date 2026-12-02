@@ -1633,35 +1633,37 @@ func (a *App) GetContactSessionArchive(r *fastglue.Request) error {
 					"error", convErr, "session_id", sessionID)
 				return r.SendErrorEnvelope(fasthttp.StatusInternalServerError, "Failed to load session archive", nil, "")
 			}
-			resp.Turns = turns
-			if resp.TurnCount == 0 {
-				resp.TurnCount = len(turns)
-			}
-			return r.SendEnvelope(resp)
+			return a.sendMergedSessionArchive(r, &session, &resp, turns)
 		}
 	}
 
 	// Legacy Postgres blob: turns may still live on the marker.
 	if len(marker.Turns) > 0 {
-		resp.Turns = marker.Turns
-		if resp.TurnCount == 0 {
-			resp.TurnCount = len(marker.Turns)
-		}
-		return r.SendEnvelope(resp)
+		return a.sendMergedSessionArchive(r, &session, &resp, marker.Turns)
 	}
 
 	// Local/dev only when Firestore is off. Production Copy Log is Firestore-only.
 	if !fsEnabled {
 		if localTurns := codedflow.LoadLocalArchiveTurns(&session); len(localTurns) > 0 {
-			resp.Turns = localTurns
-			if resp.TurnCount == 0 {
-				resp.TurnCount = len(localTurns)
-			}
-			return r.SendEnvelope(resp)
+			return a.sendMergedSessionArchive(r, &session, &resp, localTurns)
 		}
 	}
 
 	return r.SendErrorEnvelope(fasthttp.StatusNotFound, "Session archive not found", nil, "")
+}
+
+// sendMergedSessionArchive merges the full chatbot session transcript into the
+// archive turns, then returns the Copy Log payload.
+func (a *App) sendMergedSessionArchive(
+	r *fastglue.Request,
+	session *models.ChatbotSession,
+	resp *ContactSessionArchiveResponse,
+	turns []codedflow.SessionArchiveTurn,
+) error {
+	merged := a.mergeSessionArchiveTranscript(session, turns)
+	resp.Turns = merged
+	resp.TurnCount = len(merged)
+	return r.SendEnvelope(resp)
 }
 
 // UpdateContactTagsRequest represents the request body for updating contact tags

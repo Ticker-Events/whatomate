@@ -256,7 +256,7 @@ onBeforeUnmount(() => {
           @keydown="handleKeydown"
         />
         <p v-else class="text-sm text-gray-400">
-          {{ disabled ? 'Waiting...' : 'Type a message' }}
+          {{ props.placeholder || (disabled ? 'Waiting...' : 'Type a message') }}
         </p>
       </div>
 

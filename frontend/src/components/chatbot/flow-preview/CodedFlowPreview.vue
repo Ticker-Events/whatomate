@@ -127,6 +127,7 @@ type ImportedSessionLog = {
 }
 
 const statusLabel = computed(() => {
+  if (importMode.value) return 'Imported'
   const match = (props.flow.steps || []).find((item) => outlineActive(item.name))
   return match?.label || step.value
 })
@@ -449,6 +450,7 @@ function submitLocation() {
       :busy="busy"
       :input-type="input || null"
       :flow-cta="flowCta"
+      :import-mode="importMode"
       allow-media
       @select="selectButton"
       @submit="submitText"

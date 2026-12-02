@@ -19,6 +19,8 @@ const props = defineProps<{
   flowCta?: string
   busy?: boolean
   allowMedia?: boolean
+  /** Read-only import: draw each shell under its own bubble. */
+  importMode?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -45,35 +47,47 @@ watch(
   }
 )
 
-const lastButtonMessage = computed(() => {
-  if (!props.waiting || props.inputType !== 'button') return null
-  return [...props.messages].reverse().find(m =>
-    m.type === 'bot'
-    && m.interactive !== 'cta_url'
-    && (Array.isArray(m.buttons) || Array.isArray(m.cards))
-  ) || null
-})
+function isShellMessage(message: SimulationMessage) {
+  return message.type === 'bot'
+    && message.interactive !== 'cta_url'
+    && (Array.isArray(message.buttons) || Array.isArray(message.cards))
+}
 
-const showReplyButtons = computed(() => {
-  const message = lastButtonMessage.value
+function showReplyButtonsFor(message: SimulationMessage | null | undefined) {
   if (!message?.buttons) return false
   return message.interactive !== 'list'
     && message.interactive !== 'carousel'
     && message.interactive !== 'cta_url'
     && message.buttons.length > 0
     && message.buttons.length <= 3
-})
+}
 
-const showCarousel = computed(() => lastButtonMessage.value?.interactive === 'carousel')
+function showCarouselFor(message: SimulationMessage | null | undefined) {
+  return message?.interactive === 'carousel'
+}
 
-const showListPicker = computed(() => {
-  const message = lastButtonMessage.value
+function showListPickerFor(message: SimulationMessage | null | undefined) {
   if (!message?.buttons) return false
   if (message.interactive === 'list') return true
   return message.buttons.length > 3
+}
+
+const lastButtonMessage = computed(() => {
+  if (props.importMode || !props.waiting || props.inputType !== 'button') return null
+  return [...props.messages].reverse().find(isShellMessage) || null
 })
 
+const showReplyButtons = computed(() => showReplyButtonsFor(lastButtonMessage.value))
+const showCarousel = computed(() => showCarouselFor(lastButtonMessage.value))
+const showListPicker = computed(() => showListPickerFor(lastButtonMessage.value))
+
 const inputDisabled = computed(() => props.busy || !props.waiting || props.inputType === 'whatsapp_flow' || props.inputType === 'location')
+
+const inputPlaceholder = computed(() => {
+  if (props.importMode) return 'Imported session'
+  if (inputDisabled.value) return 'Waiting...'
+  return 'Type a message'
+})
 </script>
 
 <template>
@@ -117,11 +131,32 @@ const inputDisabled = computed(() => props.busy || !props.waiting || props.input
                 </p>
               </div>
 
-              <PreviewMessage
-                v-for="message in messages"
-                :key="message.id"
-                :message="message"
-              />
+              <template v-for="message in messages" :key="message.id">
+                <PreviewMessage :message="message" />
+                <div
+                  v-if="importMode && isShellMessage(message)"
+                  class="flex justify-start"
+                >
+                  <div class="max-w-[85%]">
+                    <PreviewCarousel
+                      v-if="showCarouselFor(message)"
+                      :cards="message.cards || []"
+                      disabled
+                    />
+                    <PreviewButtonGroup
+                      v-else-if="showReplyButtonsFor(message)"
+                      :buttons="message.buttons || []"
+                      disabled
+                    />
+                    <PreviewListPicker
+                      v-else-if="showListPickerFor(message)"
+                      :buttons="message.buttons || []"
+                      :button-text="message.listButton"
+                      disabled
+                    />
+                  </div>
+                </div>
+              </template>
 
               <div
                 v-if="waiting && inputType === 'whatsapp_flow'"
@@ -172,6 +207,7 @@ const inputDisabled = computed(() => props.busy || !props.waiting || props.input
           <PreviewInputBar
             :input-type="inputType"
             :disabled="inputDisabled"
+            :placeholder="inputPlaceholder"
             :allow-media="allowMedia"
             @submit="emit('submit', $event)"
             @submit-media="(caption, media) => emit('submitMedia', caption, media)"
